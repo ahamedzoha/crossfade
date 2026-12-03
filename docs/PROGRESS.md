@@ -11,7 +11,8 @@ Last updated 2026-12-03. Status: **early alpha**. Runs on the owner's home serve
 - **`playlist_links.user_id`** (migration 0002, backfilled from the playlist), so every per-user table can be scoped directly.
 - **Apple without a subscription:** library reads now fail with HTTP 400 code 40015 (CloudLibrary privilege). Unlinking a link keeps the canonical entries it brought in, so a frozen Apple list stays.
 - **Frozen links** (`direction: 'frozen'`, API only): never read or written; their last snapshot keeps the songs they brought in from being removed by other links. Used for Apple favourites after the subscription ended.
-- Tests: 42 (was 22).
+- **Shazam inbox** (`apps/api/src/inbox/`): `POST /api/v1/inbox/shazam` with a new **`inbox`** key scope that allows nothing else (strict schema, unknown fields refused, 4 KB, 60-burst then 1/s per key). One row per song (Shazam key, else ISRC, else artist+title); a repeat bumps the count; the same song from both feeds within 10 minutes is one listen. New songs wait in Review → Shazam unless already liked; approving adds them to a **Shazamed** playlist (made on first use), dismissing is remembered, a `backlog` tag can be dismissed in one go. An **ntfy poller** (every 2 minutes, `NTFY_INBOX_URL` / `NTFY_INBOX_TOKEN` / `NTFY_INBOX_USER`) pulls the Shortcut's messages through the same validator, with a saved cursor and caps of 50 a poll and 200 a day. No location is stored anywhere.
+- Tests: 62 (was 22).
 
 ## What exists
 

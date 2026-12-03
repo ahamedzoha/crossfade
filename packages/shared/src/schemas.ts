@@ -122,7 +122,11 @@ export const restoreEntrySchema = z.object({
 
 export const createApiKeySchema = z.object({
   name: z.string().trim().min(1).max(60),
-  scopes: z.array(z.enum(['read', 'write'])).min(1).default(['read']),
+  scopes: z
+    .array(z.enum(['read', 'write', 'inbox']))
+    .min(1)
+    .default(['read'])
+    .refine((s) => !s.includes('inbox') || s.length === 1, 'An inbox key can only post to the inbox'),
 });
 export type CreateApiKeyInput = z.infer<typeof createApiKeySchema>;
 
@@ -171,3 +175,43 @@ export const runsQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(200).default(50),
   offset: z.coerce.number().int().min(0).default(0),
 });
+
+// ---------------------------------------------------------------------------
+// Shazam inbox. Everything here comes from phones, a watch or a Mac history file:
+// untrusted, so strict (unknown fields rejected), short, and stripped of control characters.
+
+/** Body size limit for one inbox item, in bytes of JSON. */
+export const SHAZAM_INBOX_MAX_BYTES = 4096;
+
+const CONTROL = /[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028\u2029\ufeff]/g;
+const text = (max: number) =>
+  z
+    .string()
+    .transform((s) => s.replace(CONTROL, ' ').replace(/\s+/g, ' ').trim())
+    .pipe(z.string().min(1).max(max));
+const optionalText = (max: number) => text(max).nullish();
+const httpsUrl = (hostname: RegExp) => z.url({ protocol: /^https$/, hostname }).max(500).nullish();
+
+export const shazamInboxSchema = z
+  .object({
+    title: text(200),
+    artist: text(200),
+    album: optionalText(200),
+    isrc: z
+      .string()
+      .transform((s) => s.trim().toUpperCase().replace(/-/g, ''))
+      .pipe(z.string().regex(/^[A-Z]{2}[A-Z0-9]{3}\d{7}$/))
+      .nullish(),
+    appleMusicId: z.string().regex(/^\d{1,20}$/).nullish(),
+    appleMusicUrl: httpsUrl(/^(.+\.)?music\.apple\.com$/),
+    shazamKey: z.string().regex(/^\d{1,20}$/).nullish(),
+    shazamUrl: httpsUrl(/^(.+\.)?shazam\.com$/),
+    /** When it was heard, ISO 8601 with a zone (UTC preferred). */
+    heardAt: z.iso.datetime({ offset: true }),
+    source: z.enum(['shortcut', 'mac-history']),
+    tag: z.enum(['backlog']).nullish(),
+  })
+  .strict()
+  .refine((v) => Date.parse(v.heardAt) <= Date.now() + 5 * 60_000, { message: 'heardAt is in the future', path: ['heardAt'] })
+  .refine((v) => Date.parse(v.heardAt) >= Date.UTC(2008, 0, 1), { message: 'heardAt is too old', path: ['heardAt'] });
+export type ShazamInboxInput = z.infer<typeof shazamInboxSchema>;

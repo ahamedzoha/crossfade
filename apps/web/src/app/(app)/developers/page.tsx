@@ -25,6 +25,7 @@ const ENDPOINTS: [string, string, string, string][] = [
   ['GET', '/v1/playlists/{id}/export?format=json|csv|jspf|m3u', 'read', 'Download the list'],
   ['POST', '/v1/playlists/{id}/sync', 'write', 'Queue a sync. Body: { "dryRun": false }'],
   ['POST', '/v1/sync', 'write', 'Queue a sync of every enabled playlist'],
+  ['POST', '/v1/inbox/shazam', 'inbox', 'Report a Shazam: { title, artist, heardAt, source, shazamKey?, isrc?, appleMusicUrl? … }'],
   ['GET', '/v1/runs?playlistId=&status=', 'read', 'Run history'],
   ['GET', '/v1/runs/{id}', 'read', 'One run with every change and its log'],
   ['GET', '/v1/review', 'read', 'Tracks waiting for a decision'],
@@ -52,10 +53,10 @@ function Keys() {
   const toast = useToast();
   const keys = useQuery({ queryKey: ['keys'], queryFn: () => api<ApiKey[]>('/v1/keys') });
   const [name, setName] = useState('');
-  const [write, setWrite] = useState(false);
+  const [kind, setKind] = useState<'read' | 'write' | 'inbox'>('read');
   const [created, setCreated] = useState<ApiKeyCreated | null>(null);
   const create = useMutation({
-    mutationFn: () => api<ApiKeyCreated>('/v1/keys', { method: 'POST', body: { name, scopes: write ? ['read', 'write'] : ['read'] } }),
+    mutationFn: () => api<ApiKeyCreated>('/v1/keys', { method: 'POST', body: { name, scopes: kind === 'inbox' ? ['inbox'] : kind === 'write' ? ['read', 'write'] : ['read'] } }),
     onSuccess: (k) => {
       setCreated(k);
       setName('');
@@ -91,7 +92,7 @@ function Keys() {
             <div className="flex items-center gap-2">
               <b className="truncate font-bold">{k.name}</b>
               {k.scopes.map((s) => (
-                <Tape key={s} kind={s === 'write' ? 'warn' : 'gaffer'}>
+                <Tape key={s} kind={s === 'write' || s === 'inbox' ? 'warn' : 'gaffer'}>
                   {s}
                 </Tape>
               ))}
@@ -113,10 +114,21 @@ function Keys() {
         }}
       >
         <input className="field" placeholder="What will use it? e.g. Home Assistant" value={name} onChange={(e) => setName(e.target.value)} aria-label="Key name" />
-        <label className="flex items-center gap-2.5 text-[13.5px] text-n6">
-          <input type="checkbox" className="check" checked={write} onChange={(e) => setWrite(e.target.checked)} />
-          Can also trigger syncs and change playlists (write)
-        </label>
+        <fieldset className="flex flex-col gap-1.5 text-[13.5px] text-n6">
+          <legend className="sr-only">What the key may do</legend>
+          {(
+            [
+              ['read', 'Read only'],
+              ['write', 'Read, trigger syncs and change playlists (write)'],
+              ['inbox', 'Post Shazams to the inbox, nothing else (for a phone or the Mac history reader)'],
+            ] as const
+          ).map(([value, label]) => (
+            <label key={value} className="flex items-center gap-2.5">
+              <input type="radio" name="key-kind" className="check" checked={kind === value} onChange={() => setKind(value)} />
+              {label}
+            </label>
+          ))}
+        </fieldset>
         {create.isError ? <ErrorLine>{errorText(create.error)}</ErrorLine> : null}
         <button className="btn btn-primary self-start" disabled={!name.trim() || create.isPending}>
           Create key

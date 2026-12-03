@@ -2,6 +2,7 @@ import {
   createPlaylistSchema,
   linkTargetSchema,
   resolveReviewSchema,
+  shazamInboxSchema,
   syncRequestSchema,
   updateLinkSchema,
   updatePlaylistSchema,
@@ -13,7 +14,7 @@ interface Op {
   method: 'get' | 'post' | 'patch' | 'delete';
   path: string;
   summary: string;
-  scope: 'read' | 'write';
+  scope: 'read' | 'write' | 'inbox';
   tag: string;
   body?: z.ZodType;
   query?: Record<string, { type: string; description: string; enum?: string[] }>;
@@ -39,6 +40,10 @@ const OPS: Op[] = [
   { method: 'get', path: '/api/v1/tracks/{id}', summary: 'A canonical track and its ids on each service', scope: 'read', tag: 'Tracks', returns: 'Track' },
   { method: 'get', path: '/api/v1/runs', summary: 'Sync run history', scope: 'read', tag: 'Sync', query: { playlistId: { type: 'string', description: 'Filter by playlist' }, status: { type: 'string', enum: ['queued', 'running', 'success', 'partial', 'failed', 'guarded'], description: 'Filter by status' }, limit: { type: 'integer', description: '1–200, default 50' }, offset: { type: 'integer', description: 'Default 0' } }, returns: 'Paged<RunSummary>' },
   { method: 'get', path: '/api/v1/runs/{id}', summary: 'One run with every change and its log', scope: 'read', tag: 'Sync', returns: 'RunDetail' },
+  { method: 'post', path: '/api/v1/inbox/shazam', summary: 'Report one Shazam (needs an inbox key; 4 KB max, 60 at once then 1/s). Unknown fields are refused.', scope: 'inbox', tag: 'Inbox', body: shazamInboxSchema, returns: 'ShazamIngestResult', status: 202 },
+  { method: 'get', path: '/api/v1/inbox/shazam', summary: 'Shazams by state (default pending)', scope: 'read', tag: 'Inbox', query: { state: { type: 'string', description: 'Comma list of pending, approved, dismissed, in_liked' } }, returns: 'ShazamItem[]' },
+  { method: 'post', path: '/api/v1/inbox/shazam/{id}/approve', summary: 'Add a Shazam to the Shazamed playlist', scope: 'write', tag: 'Inbox', returns: 'ShazamItem' },
+  { method: 'post', path: '/api/v1/inbox/shazam/{id}/dismiss', summary: 'Keep a Shazam out for good', scope: 'write', tag: 'Inbox', returns: 'ShazamItem' },
   { method: 'get', path: '/api/v1/review', summary: 'Tracks waiting for a matching decision', scope: 'read', tag: 'Review', query: { playlistId: { type: 'string', description: 'Filter by playlist' } }, returns: 'ReviewItem[]' },
   { method: 'post', path: '/api/v1/review/{id}', summary: 'Resolve a review item: accept a candidate, give a link, ignore, or mark a manual removal done', scope: 'write', tag: 'Review', body: resolveReviewSchema, returns: 'MatchCandidate | nothing' },
   { method: 'get', path: '/api/v1/settings', summary: 'Instance settings (schedule default, guard, match thresholds)', scope: 'read', tag: 'Settings', returns: 'InstanceSettings' },

@@ -10,6 +10,9 @@ import { ConnectionsController } from './connections/connections.controller.js';
 import { ConnectionsService } from './connections/connections.service.js';
 import { DbModule } from './db/db.module.js';
 import { HealthController } from './health/health.controller.js';
+import { InboxController } from './inbox/inbox.controller.js';
+import { InboxService } from './inbox/inbox.service.js';
+import { NtfyPollerService } from './inbox/ntfy-poller.service.js';
 import { JobsModule } from './jobs/jobs.module.js';
 import { KeysController } from './keys/keys.controller.js';
 import { PlaylistsService } from './library/playlists.service.js';
@@ -29,7 +32,7 @@ import { WebhooksService } from './webhooks/webhooks.service.js';
 
 @Module({
   imports: [ConfigModule, DbModule, JobsModule],
-  controllers: [HealthController, AuthController, UsersController, KeysController, ConnectionsController, V1Controller],
+  controllers: [HealthController, AuthController, UsersController, KeysController, ConnectionsController, V1Controller, InboxController],
   providers: [
     { provide: APP_GUARD, useClass: AuthGuard },
     { provide: APP_FILTER, useClass: HttpExceptionFilter },
@@ -48,6 +51,8 @@ import { WebhooksService } from './webhooks/webhooks.service.js';
     PlaylistsService,
     ReviewService,
     OverviewService,
+    InboxService,
+    NtfyPollerService,
   ],
 })
 export class AppModule {}

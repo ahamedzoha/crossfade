@@ -1,6 +1,6 @@
 'use client';
 
-import { type MatchCandidate, PROVIDER_META, type ReviewItem } from '@crossfade/shared';
+import { type MatchCandidate, PROVIDER_META, type ReviewItem, type ShazamItem } from '@crossfade/shared';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ExternalLink, RefreshCw } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -14,12 +14,14 @@ import { serviceName } from '@/lib/services';
 
 export default function ReviewPage() {
   const q = useQuery({ queryKey: ['review'], queryFn: () => api<ReviewItem[]>('/v1/review') });
+  const shazams = useQuery({ queryKey: ['inbox'], queryFn: () => api<ShazamItem[]>('/v1/inbox/shazam') });
+  const inbox = shazams.data ?? [];
   const items = q.data ?? [];
   const matches = items.filter((i) => i.reason !== 'manual_remove' && i.reason !== 'held');
   const manual = items.filter((i) => i.reason === 'manual_remove');
   const held = items.filter((i) => i.reason === 'held');
-  const [tab, setTab] = useState<'match' | 'manual' | 'held'>('match');
-  const current = tab === 'match' && !matches.length ? (held.length ? 'held' : manual.length ? 'manual' : tab) : tab;
+  const [tab, setTab] = useState<'match' | 'manual' | 'held' | 'shazam'>('match');
+  const current = tab === 'match' && !matches.length ? (inbox.length ? 'shazam' : held.length ? 'held' : manual.length ? 'manual' : tab) : tab;
 
   return (
     <>
@@ -28,7 +30,7 @@ export default function ReviewPage() {
         sub={
           q.data ? (
             <span>
-              {items.length ? `${plural(items.length, 'decision')} waiting` : 'Nothing waiting'}
+              {items.length + inbox.length ? `${plural(items.length + inbox.length, 'decision')} waiting` : 'Nothing waiting'}
               {current === 'match' && matches.length ? ' · ↑ ↓ choose · Enter accept · S skip · I never match' : ''}
             </span>
           ) : null
@@ -38,6 +40,9 @@ export default function ReviewPage() {
         <div role="tablist" aria-label="Review queues" className="mb-6 flex gap-1 border-b border-n2">
           <TabButton active={current === 'match'} onClick={() => setTab('match')} count={matches.length}>
             Matches
+          </TabButton>
+          <TabButton active={current === 'shazam'} onClick={() => setTab('shazam')} count={inbox.length}>
+            Shazam
           </TabButton>
           <TabButton active={current === 'held'} onClick={() => setTab('held')} count={held.length}>
             Held back
@@ -52,6 +57,8 @@ export default function ReviewPage() {
           <MatchQueue items={matches} />
         ) : current === 'held' ? (
           <HeldList items={held} />
+        ) : current === 'shazam' ? (
+          <ShazamList items={inbox} />
         ) : (
           <ManualList items={manual} />
         )}
@@ -442,6 +449,85 @@ function HeldList({ items }: { items: ReviewItem[] }) {
                     </button>
                     <button className="btn btn-outline btn-xs" onClick={() => decide.mutate({ id: i.id, action: 'ignore' })}>
                       Keep out
+                    </button>
+                  </span>
+                )
+              }
+            />
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
+// ----------------------------------------------------------------------------- songs heard with Shazam
+
+function ShazamList({ items }: { items: ShazamItem[] }) {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const [settled, setSettled] = useState<Map<string, 'added' | 'dismissed'>>(new Map());
+  const decide = useMutation({
+    mutationFn: ({ id, action }: { id: string; action: 'approve' | 'dismiss' }) => api(`/v1/inbox/shazam/${id}/${action}`, { method: 'POST' }),
+    onMutate: ({ id, action }) => setSettled((m) => new Map(m).set(id, action === 'approve' ? 'added' : 'dismissed')),
+    onSuccess: (_, { action }) => {
+      toast(action === 'approve' ? 'Added to Shazamed.' : 'Dismissed. Hearing it again won’t bring it back.');
+      setTimeout(() => qc.invalidateQueries({ queryKey: ['inbox'] }), 1200);
+    },
+    onError: (err, { id }) => {
+      toast(errorText(err), 'error');
+      setSettled((m) => {
+        const n = new Map(m);
+        n.delete(id);
+        return n;
+      });
+    },
+  });
+  if (!items.length) {
+    return (
+      <section className="sheet max-w-[980px] px-6 py-8">
+        <TapeCorners />
+        <h2 className="display text-[30px]">No new Shazams</h2>
+        <p className="mt-2 text-n4">Songs you Shazam on your phone, watch or Mac land here. Songs you already like skip this step.</p>
+      </section>
+    );
+  }
+  return (
+    <section className="sheet max-w-[980px] px-4 pt-6 pb-3 sm:px-[22px]">
+      <TapeCorners />
+      <h2 className="display text-[30px] [font-stretch:116%]">Heard with Shazam</h2>
+      <p className="mt-2 mb-5 max-w-[64ch] text-[13.5px] text-n4">Add the ones you want to the Shazamed playlist. Dismissed songs stay dismissed.</p>
+      <div className="has-actions editing border-t-2 border-ink">
+        {items.map((i, n) => {
+          const state = settled.get(i.id);
+          const link = i.appleMusicUrl ?? i.shazamUrl;
+          const heard = new Date(i.lastHeardAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+          return (
+            <SetlistRow
+              key={i.id}
+              id={i.id}
+              art={null}
+              num={n + 1}
+              title={i.title}
+              sub={`${i.artist}${i.album ? ` · ${i.album}` : ''} · heard ${heard}${i.count > 1 ? ` · ${i.count} times` : ''}`}
+              durationMs={null}
+              mark={state === 'dismissed' ? 'strike' : null}
+              drawStrike
+              pinActions
+              note={state ?? (i.tag === 'backlog' ? 'from history' : undefined)}
+              actions={
+                state ? null : (
+                  <span className="flex items-center gap-1.5">
+                    {link ? (
+                      <a href={link} target="_blank" rel="noreferrer" aria-label={`Open ${i.title}`} className="btn btn-quiet btn-xs">
+                        <ExternalLink size={13} aria-hidden="true" />
+                      </a>
+                    ) : null}
+                    <button className="btn btn-ink btn-xs" onClick={() => decide.mutate({ id: i.id, action: 'approve' })}>
+                      Add to Shazamed
+                    </button>
+                    <button className="btn btn-outline btn-xs" onClick={() => decide.mutate({ id: i.id, action: 'dismiss' })}>
+                      Dismiss
                     </button>
                   </span>
                 )

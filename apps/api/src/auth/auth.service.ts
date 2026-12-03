@@ -130,7 +130,8 @@ export class AuthService {
       name,
       prefix: token.slice(0, 10),
       keyHash: sha256(token),
-      scopes: [...new Set<ApiScope>(scopes.includes('write') ? ['read', 'write'] : scopes)],
+      // write implies read; inbox stands alone (the schema refuses mixing it).
+      scopes: [...new Set<ApiScope>(scopes.includes('inbox') ? ['inbox'] : scopes.includes('write') ? ['read', 'write'] : scopes)],
       createdAt: Date.now(),
       lastUsedAt: null,
     };

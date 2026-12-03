@@ -37,7 +37,7 @@ export const apiKeys = sqliteTable(
     name: text('name').notNull(),
     prefix: text('prefix').notNull(),
     keyHash: text('key_hash').notNull().unique(),
-    scopes: text('scopes', { mode: 'json' }).$type<('read' | 'write')[]>().notNull(),
+    scopes: text('scopes', { mode: 'json' }).$type<('read' | 'write' | 'inbox')[]>().notNull(),
     createdAt: integer('created_at').notNull(),
     lastUsedAt: integer('last_used_at'),
   },
@@ -326,6 +326,42 @@ export const webhooks = sqliteTable(
     lastDeliveryAt: integer('last_delivery_at'),
   },
   (t) => [index('webhooks_user_idx').on(t.userId)],
+);
+
+/**
+ * Songs heard with Shazam (Shortcut via ntfy, or the Mac's Shazam history), one row per song per user.
+ * No location is ever stored.
+ */
+export const shazamItems = sqliteTable(
+  'shazam_items',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    /** `sk:<shazam key>`, else `isrc:<ISRC>`, else `ta:<artist key>|<title key>`. */
+    dedupeKey: text('dedupe_key').notNull(),
+    title: text('title').notNull(),
+    artist: text('artist').notNull(),
+    album: text('album'),
+    isrc: text('isrc'),
+    appleMusicId: text('apple_music_id'),
+    appleMusicUrl: text('apple_music_url'),
+    shazamKey: text('shazam_key'),
+    shazamUrl: text('shazam_url'),
+    firstHeardAt: integer('first_heard_at').notNull(),
+    lastHeardAt: integer('last_heard_at').notNull(),
+    lastSource: text('last_source').notNull(),
+    sources: text('sources', { mode: 'json' }).$type<string[]>().notNull(),
+    count: integer('count').notNull().default(1),
+    state: text('state', { enum: ['pending', 'approved', 'dismissed', 'in_liked'] }).notNull(),
+    tag: text('tag'),
+    /** Canonical track once approved (or found in Liked). */
+    trackId: text('track_id').references(() => tracks.id, { onDelete: 'set null' }),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+  },
+  (t) => [uniqueIndex('shazam_user_key_idx').on(t.userId, t.dedupeKey), index('shazam_user_state_idx').on(t.userId, t.state)],
 );
 
 export const settings = sqliteTable('settings', {

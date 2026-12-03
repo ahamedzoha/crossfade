@@ -74,6 +74,32 @@ export class TracksService {
     return id;
   }
 
+  /**
+   * The canonical track for a song known only by its description (a Shazam): ISRC first, then the
+   * normalised title and primary artist with the same version tag. Never creates anything.
+   */
+  find(song: { title: string; artists: string[]; isrc: string | null }): string | null {
+    if (song.isrc) {
+      const byIsrc = this.db.select().from(tracks).where(eq(tracks.isrc, song.isrc)).get();
+      if (byIsrc) return byIsrc.id;
+    }
+    const { key, versionTag } = parseTitle(song.title, song.artists);
+    const aKey = artistKey(song.artists);
+    if (!key || !aKey) return null;
+    const hit = this.db
+      .select()
+      .from(tracks)
+      .where(and(eq(tracks.titleKey, key), eq(tracks.artistKey, aKey)))
+      .all()
+      .find((t) => (t.versionTag ?? '') === (versionTag ?? '') && (!t.isrc || !song.isrc || t.isrc === song.isrc));
+    return hit?.id ?? null;
+  }
+
+  /** `find`, or a new canonical track with no provider links yet (matching fills those in on push). */
+  findOrCreate(song: RemoteTrack): string {
+    return this.find(song) ?? this.create(song);
+  }
+
   /** Canonical track id for a provider track id, if known. */
   lookup(provider: ProviderId, providerTrackId: string): string | null {
     return (

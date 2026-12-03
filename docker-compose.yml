@@ -26,5 +26,10 @@ services:
       # APPLE_TEAM_ID: ""
       # APPLE_KEY_ID: ""
       # APPLE_PRIVATE_KEY_FILE: "/run/secrets/apple_musickit.p8"
+      # Optional. Pull Shazams that a phone Shortcut publishes to a private ntfy topic.
+      # Use a subscribe-only token; the publish token stays on the phone.
+      # NTFY_INBOX_URL: "https://ntfy.example.com/shazam-xxxxxxxx"
+      # NTFY_INBOX_TOKEN: "tk_..."
+      # NTFY_INBOX_USER: "your-crossfade-username"
     volumes:
       - ./data:/data

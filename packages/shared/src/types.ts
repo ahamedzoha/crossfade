@@ -272,7 +272,8 @@ export interface ReviewItem {
 // ---------------------------------------------------------------------------
 // API keys & webhooks
 
-export type ApiScope = 'read' | 'write';
+/** `inbox`: may only post to the Shazam inbox (for phones and the Mac history reader); nothing else. */
+export type ApiScope = 'read' | 'write' | 'inbox';
 
 export interface ApiKey {
   id: string;
@@ -368,4 +369,37 @@ export interface ApiError {
   error: string;
   message: string;
   details?: unknown;
+}
+
+// ---------------------------------------------------------------------------
+// Shazam inbox
+
+export type ShazamSource = 'shortcut' | 'mac-history';
+/** `pending` waits in Review; `in_liked` was already a liked song, so it skipped Review. */
+export type ShazamState = 'pending' | 'approved' | 'dismissed' | 'in_liked';
+
+export interface ShazamItem {
+  id: string;
+  title: string;
+  artist: string;
+  album: string | null;
+  isrc: string | null;
+  appleMusicId: string | null;
+  appleMusicUrl: string | null;
+  shazamKey: string | null;
+  shazamUrl: string | null;
+  firstHeardAt: Millis;
+  lastHeardAt: Millis;
+  sources: ShazamSource[];
+  /** How many separate times it was heard (the same Shazam reported by both feeds counts once). */
+  count: number;
+  state: ShazamState;
+  /** `backlog` for items from a history backfill, so they can be dismissed together. */
+  tag: string | null;
+}
+
+export interface ShazamIngestResult {
+  id: string;
+  outcome: 'created' | 'repeat' | 'merged' | 'duplicate';
+  state: ShazamState;
 }

@@ -3,7 +3,7 @@ import { Reflector } from '@nestjs/core';
 import type { Request } from 'express';
 import { APP_CONFIG, type AppConfig } from '../config/config.js';
 import { AuthService, SESSION_COOKIE } from './auth.service.js';
-import { IS_ADMIN, IS_PUBLIC, SESSION_ONLY } from './decorators.js';
+import { INBOX, IS_ADMIN, IS_PUBLIC, SESSION_ONLY } from './decorators.js';
 
 export function readCookie(req: Request, name: string): string | null {
   const header = req.headers.cookie;
@@ -57,7 +57,8 @@ export class AuthGuard implements CanActivate {
       if (this.reflector.getAllAndOverride<boolean>(SESSION_ONLY, targets)) {
         throw new ForbiddenException('This endpoint is not available to API keys');
       }
-      const needs = SAFE.has(req.method) ? 'read' : 'write';
+      // An inbox key posts Shazams and nothing else; inbox routes take nothing but inbox keys.
+      const needs = this.reflector.getAllAndOverride<boolean>(INBOX, targets) ? 'inbox' : SAFE.has(req.method) ? 'read' : 'write';
       if (!req.auth.scopes.includes(needs)) throw new ForbiddenException(`API key lacks the "${needs}" scope`);
     } else if (!SAFE.has(req.method) && req.headers['x-requested-with'] !== 'crossfade') {
       // Cookie-authenticated writes must come from our own frontend (blocks CSRF).
