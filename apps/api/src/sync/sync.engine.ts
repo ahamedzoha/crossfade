@@ -160,7 +160,7 @@ export class SyncEngine {
       .where(eq(playlistLinks.playlistId, playlist.id))
       .all();
 
-    if (linkRows.length === 0) {
+    if (linkRows.every((r) => r.link.direction === 'frozen')) {
       log.warn('No services linked to this playlist yet.');
       return { status: 'success', stats, error: null, changedCanonical: false, newReviews };
     }
@@ -168,8 +168,15 @@ export class SyncEngine {
 
     // ---------------------------------------------------------------- 1. pull
     const states: LinkState[] = [];
+    // Frozen links are never read or written; their last snapshot only protects the songs they brought in.
+    const frozenTracks = new Set<string>();
     for (const { link, conn } of linkRows) {
       const provider = link.provider as ProviderId;
+      if (link.direction === 'frozen') {
+        for (const t of this.tracks.lookupMany(provider, link.snapshot ?? []).values()) frozenTracks.add(t);
+        log.info(`${name(provider)} · ${link.name} is frozen: not read, ${frozenTracks.size} tracks kept`);
+        continue;
+      }
       const state: LinkState = {
         link,
         conn,
@@ -267,8 +274,12 @@ export class SyncEngine {
 
     const plannedRemovals = [...removes.entries()].filter(([t]) => {
       const m = byTrack.get(t);
-      return m && !m.removedAt && !adds.has(t);
+      return m && !m.removedAt && !adds.has(t) && !frozenTracks.has(t);
     });
+    const shielded = [...removes.keys()].filter((t) => frozenTracks.has(t) && byTrack.get(t) && !byTrack.get(t)!.removedAt);
+    if (shielded.length) {
+      log.info(`Kept ${shielded.length} ${shielded.length === 1 ? 'track' : 'tracks'} removed elsewhere because a frozen source still has ${shielded.length === 1 ? 'it' : 'them'}`);
+    }
 
     // Mass-deletion guard: refuse to propagate a wipe that is probably an API glitch.
     const removalPct = activeBefore ? Math.round((plannedRemovals.length / activeBefore) * 100) : 0;

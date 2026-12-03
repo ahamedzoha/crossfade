@@ -196,7 +196,7 @@ export const playlistLinks = sqliteTable(
     providerPlaylistId: text('provider_playlist_id').notNull(),
     name: text('name').notNull(),
     url: text('url'),
-    direction: text('direction', { enum: ['both', 'pull', 'push'] }).notNull().default('both'),
+    direction: text('direction', { enum: ['both', 'pull', 'push', 'frozen'] }).notNull().default('both'),
     /** Provider track ids present after the last successful sync; null before the first sync. */
     snapshot: text('snapshot', { mode: 'json' }).$type<string[] | null>(),
     trackCount: integer('track_count'),

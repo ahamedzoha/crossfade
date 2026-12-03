@@ -154,7 +154,7 @@ function setup(opts: { appleCanRemove?: boolean } = {}) {
   db.insert(playlists).values({ id: playlistId, userId: 'u1', name: 'Late Night Drive', createdAt: now, updatedAt: now }).run();
 }
 
-function link(provider: ProviderId, remoteId: string, snapshot: string[] | null = null, direction: 'both' | 'pull' | 'push' = 'both') {
+function link(provider: ProviderId, remoteId: string, snapshot: string[] | null = null, direction: 'both' | 'pull' | 'push' | 'frozen' = 'both') {
   const now = Date.now();
   db.insert(connections)
     .values({ id: `c-${provider}`, userId: 'u1', provider, externalUserId: provider, displayName: provider, credentialsEnc: 'x', createdAt: now, updatedAt: now })
@@ -417,5 +417,45 @@ describe('Read-only links and the search budget', () => {
     const out = await run();
     expect(services.ytmusic!.searches).toBe(1);
     expect(out.stats.push.ytmusic?.pending).toBe(2);
+  });
+});
+
+describe('Frozen links', () => {
+  beforeEach(() => {
+    setup();
+    db.update(playlists).set({ kind: 'liked' }).where(eq(playlists.id, playlistId)).run();
+  });
+
+  it('keeps songs a frozen source still has when another link drops them, and never reads it', async () => {
+    const yt = services.ytmusic!;
+    const apple = services.apple!;
+    yt.liked = ['ytmusic:midnight', 'ytmusic:nightcall', 'ytmusic:electric'];
+    apple.liked = ['apple:midnight', 'apple:teardrop'];
+    link('ytmusic', '__liked__', null, 'pull');
+    link('apple', '__liked__', null, 'pull');
+    await run();
+    expect(canonical()).toBe(4);
+
+    // Apple can't be read any more: freeze it with its last snapshot, then stop answering.
+    db.update(playlistLinks).set({ direction: 'frozen' }).where(eq(playlistLinks.id, 'l-apple')).run();
+    apple.getLiked = async () => {
+      throw new Error('should never be read');
+    };
+
+    // Unliked on YouTube: midnight is also in the frozen Apple list, nightcall isn't.
+    yt.liked = ['ytmusic:electric'];
+    const out = await run();
+    expect(out.status).toBe('success');
+    expect(out.stats.removed).toBe(1);
+    const active = db.select().from(playlistEntries).where(eq(playlistEntries.playlistId, playlistId)).all().filter((r) => !r.removedAt);
+    expect(active).toHaveLength(3);
+    expect(apple.calls).toEqual([]);
+  });
+
+  it('a playlist with only a frozen link does nothing', async () => {
+    link('apple', '__liked__', ['apple:midnight'], 'frozen');
+    const out = await run();
+    expect(out.status).toBe('success');
+    expect(out.stats.added + out.stats.removed).toBe(0);
   });
 });

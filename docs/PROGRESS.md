@@ -10,7 +10,8 @@ Last updated 2026-12-03. Status: **early alpha**. Runs on the owner's home serve
 - **Webhooks can send extra headers** (`headers` on create/update, e.g. `Authorization: Bearer …` for an ntfy topic). Values are stored encrypted and never returned (`headerNames` only); Crossfade's own headers can't be overridden.
 - **`playlist_links.user_id`** (migration 0002, backfilled from the playlist), so every per-user table can be scoped directly.
 - **Apple without a subscription:** library reads now fail with HTTP 400 code 40015 (CloudLibrary privilege). Unlinking a link keeps the canonical entries it brought in, so a frozen Apple list stays.
-- Tests: 40 (was 22).
+- **Frozen links** (`direction: 'frozen'`, API only): never read or written; their last snapshot keeps the songs they brought in from being removed by other links. Used for Apple favourites after the subscription ended.
+- Tests: 42 (was 22).
 
 ## What exists
 

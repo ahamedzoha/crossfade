@@ -109,7 +109,11 @@ export interface Track {
 // Canonical playlists
 
 export type PlaylistKind = 'playlist' | 'liked';
-export type LinkDirection = 'both' | 'pull' | 'push';
+/**
+ * `frozen`: a source that can no longer be read (e.g. Apple without a subscription). It is never read or written;
+ * its last snapshot keeps the songs it brought in from being removed by other links.
+ */
+export type LinkDirection = 'both' | 'pull' | 'push' | 'frozen';
 export type DedupeMode = 'strict' | 'loose';
 
 export interface PlaylistLink {

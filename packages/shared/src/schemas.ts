@@ -98,7 +98,7 @@ export const updatePlaylistSchema = z.object({
 export type UpdatePlaylistInput = z.infer<typeof updatePlaylistSchema>;
 
 export const updateLinkSchema = z.object({
-  direction: z.enum(['both', 'pull', 'push']),
+  direction: z.enum(['both', 'pull', 'push', 'frozen']),
 });
 
 export const syncRequestSchema = z.object({

@@ -205,7 +205,7 @@ export class PlaylistsService {
     return this.summaries([this.get(userId, playlistId)])[0]!;
   }
 
-  updateLink(userId: string, playlistId: string, linkId: string, direction: 'both' | 'pull' | 'push') {
+  updateLink(userId: string, playlistId: string, linkId: string, direction: 'both' | 'pull' | 'push' | 'frozen') {
     this.get(userId, playlistId);
     const res = this.db
       .update(playlistLinks)

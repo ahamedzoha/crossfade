@@ -368,9 +368,12 @@ function Links({ p }: { p: PlaylistDetail }) {
                 {l.trackCount != null ? ` · ${plural(l.trackCount, 'track')}` : ''} · synced {relative(l.lastSyncedAt)}
               </p>
               {l.lastError ? <p className="mt-1 text-[12.5px] text-paper">{l.lastError}</p> : null}
+              {l.direction === 'frozen' ? (
+                <p className="mt-1 text-[12.5px] text-n6">Frozen: never read or written. Songs it had stay here even when another service drops them.</p>
+              ) : null}
             </div>
           </div>
-          {p.kind === 'playlist' ? (
+          {p.kind === 'playlist' && l.direction !== 'frozen' ? (
             <div className="mt-2.5 flex items-center gap-2 pl-[50px]">
               <select
                 className="field !h-8 !text-[13px]"

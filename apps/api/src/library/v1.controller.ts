@@ -107,7 +107,7 @@ export class V1Controller {
     @CurrentUser() me: AuthContext,
     @Param('id') id: string,
     @Param('linkId') linkId: string,
-    @Body(new ZodPipe(updateLinkSchema)) body: { direction: 'both' | 'pull' | 'push' },
+    @Body(new ZodPipe(updateLinkSchema)) body: { direction: 'both' | 'pull' | 'push' | 'frozen' },
   ) {
     return this.playlists.updateLink(me.userId, id, linkId, body.direction);
   }
