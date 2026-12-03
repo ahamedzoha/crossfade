@@ -7,7 +7,7 @@ import { openDatabase, type Db } from '../db/db.js';
 import { connections, playlistEntries, playlistLinks, playlists, reviewItems, syncRuns, users } from '../db/schema.js';
 import { TracksService } from '../library/tracks.service.js';
 import { MatchService } from '../matching/match.service.js';
-import type { ProviderClient, RemoteTrack, SearchQuery } from '../providers/provider.types.js';
+import type { ProviderClient, RemoteTrack, SearchQuery, TrackKind } from '../providers/provider.types.js';
 import type { ProvidersService } from '../providers/providers.service.js';
 import { SettingsService } from '../settings/settings.service.js';
 import { RunLog, SyncEngine } from './sync.engine.js';
@@ -32,6 +32,8 @@ const SONGS: Record<string, Song> = {
   dreams04: { key: 'dreams04', title: 'Dreams - 2004 Remaster', artists: ['Fleetwood Mac'], durationMs: 257_000, isrc: 'USWB10401234' },
   electric: { key: 'electric', title: 'Electric Feel', artists: ['MGMT'], durationMs: 229_000, isrc: 'USSM10704671' },
   tadow: { key: 'tadow', title: 'Tadow', artists: ['Masego', 'FKJ'], durationMs: 301_000, isrc: 'USAT21701234' },
+  mix: { key: 'mix', title: 'Lofi Beats To Study To', artists: ['Some Channel'], durationMs: 3_600_000, isrc: null },
+  cover: { key: 'cover', title: 'Teardrop (guitar cover)', artists: ['Someone'], durationMs: 290_000, isrc: null },
 };
 
 /** One in-memory streaming service. Each service has its own id scheme. */
@@ -39,6 +41,9 @@ class FakeService implements ProviderClient {
   playlists = new Map<string, string[]>();
   liked: string[] = [];
   calls: string[] = [];
+  searches = 0;
+  /** What the service says an item is (YouTube Music only, in practice). */
+  kinds = new Map<string, TrackKind>();
 
   constructor(
     readonly provider: ProviderId,
@@ -60,6 +65,7 @@ class FakeService implements ProviderClient {
       durationMs: song.durationMs,
       isrc: this.hasIsrc ? song.isrc : null,
       url: null,
+      kind: this.kinds.get(id),
     };
   }
 
@@ -103,6 +109,7 @@ class FakeService implements ProviderClient {
     this.liked = this.liked.filter((id) => !ids.includes(id));
   }
   async search(q: SearchQuery) {
+    this.searches++;
     return Object.values(SONGS)
       .filter((s) => s.title.toLowerCase().includes(q.title.toLowerCase().split(' - ')[0]!))
       .map((s) => this.remote(this.id(s.key)));
@@ -147,14 +154,14 @@ function setup(opts: { appleCanRemove?: boolean } = {}) {
   db.insert(playlists).values({ id: playlistId, userId: 'u1', name: 'Late Night Drive', createdAt: now, updatedAt: now }).run();
 }
 
-function link(provider: ProviderId, remoteId: string, snapshot: string[] | null = null) {
+function link(provider: ProviderId, remoteId: string, snapshot: string[] | null = null, direction: 'both' | 'pull' | 'push' = 'both') {
   const now = Date.now();
   db.insert(connections)
     .values({ id: `c-${provider}`, userId: 'u1', provider, externalUserId: provider, displayName: provider, credentialsEnc: 'x', createdAt: now, updatedAt: now })
     .onConflictDoNothing()
     .run();
   db.insert(playlistLinks)
-    .values({ id: `l-${provider}`, playlistId, connectionId: `c-${provider}`, provider, providerPlaylistId: remoteId, name: remoteId, direction: 'both', snapshot, createdAt: now })
+    .values({ id: `l-${provider}`, playlistId, connectionId: `c-${provider}`, provider, providerPlaylistId: remoteId, name: remoteId, direction, snapshot, createdAt: now })
     .run();
 }
 
@@ -330,5 +337,85 @@ describe('SyncEngine', () => {
 
   it('knows Apple Music is add-only', () => {
     expect(PROVIDER_META.apple.capabilities.removeTracks).toBe(false);
+  });
+});
+
+describe('Liked items that are not songs', () => {
+  beforeEach(() => {
+    setup();
+    db.update(playlists).set({ kind: 'liked' }).where(eq(playlists.id, playlistId)).run();
+  });
+
+  const reviews = () => db.select().from(reviewItems).where(eq(reviewItems.playlistId, playlistId)).all();
+
+  it('holds uploads, non-music and long items in Review and adds songs', async () => {
+    const yt = services.ytmusic!;
+    yt.liked = ['ytmusic:midnight', 'ytmusic:cover', 'ytmusic:mix', 'ytmusic:electric'];
+    yt.kinds.set('ytmusic:midnight', 'song').set('ytmusic:cover', 'user_video').set('ytmusic:electric', 'official_video');
+    link('ytmusic', '__liked__', null, 'pull');
+
+    const out = await run();
+    expect(out.status).toBe('success');
+    expect(out.stats.added).toBe(2);
+    expect(canonical()).toBe(2);
+    const held = reviews().filter((r) => r.reason === 'held');
+    expect(held).toHaveLength(2);
+    expect(held.every((r) => r.status === 'pending')).toBe(true);
+
+    // Judged once: the next run neither re-adds nor re-queues them, and doesn't settle them on its own.
+    yt.liked.push('ytmusic:nightcall');
+    yt.kinds.set('ytmusic:nightcall', 'song');
+    const again = await run();
+    expect(again.stats.added).toBe(1);
+    expect(canonical()).toBe(3);
+    expect(reviews().filter((r) => r.reason === 'held' && r.status === 'pending')).toHaveLength(2);
+  });
+
+  it('writes no review items in a dry run', async () => {
+    services.ytmusic!.liked = ['ytmusic:cover'];
+    services.ytmusic!.kinds.set('ytmusic:cover', 'user_video');
+    link('ytmusic', '__liked__', null, 'pull');
+    const out = await run({ dryRun: true });
+    expect(out.stats.review).toBe(1);
+    expect(reviews()).toHaveLength(0);
+    expect(canonical()).toBe(0);
+  });
+
+  it('does not hold a track another service liked as a song', async () => {
+    services.ytmusic!.liked = ['ytmusic:midnight'];
+    services.ytmusic!.kinds.set('ytmusic:midnight', 'user_video');
+    services.spotify!.liked = ['spotify:midnight'];
+    link('ytmusic', '__liked__', null, 'pull');
+    link('spotify', '__liked__', null, 'pull');
+    await run();
+    expect(canonical()).toBe(1);
+    expect(reviews().filter((r) => r.reason === 'held')).toHaveLength(0);
+  });
+});
+
+describe('Read-only links and the search budget', () => {
+  beforeEach(() => setup());
+
+  it('a read-only link never searches or writes', async () => {
+    services.spotify!.seed('sp1', ['midnight', 'nightcall']);
+    services.ytmusic!.seed('yt1', ['crush']);
+    link('spotify', 'sp1', null, 'pull');
+    link('ytmusic', 'yt1', null, 'pull');
+    const out = await run();
+    expect(out.stats.added).toBe(3);
+    expect(services.spotify!.searches + services.ytmusic!.searches).toBe(0);
+    expect(services.spotify!.calls).toEqual([]);
+    expect(services.ytmusic!.calls).toEqual([]);
+  });
+
+  it('stops searching at the budget from settings and leaves the rest pending', async () => {
+    new SettingsService(db, { appUrl: 'http://localhost:3000', version: 'test' } as AppConfig).update({ searchBudget: 1 });
+    services.spotify!.seed('sp1', ['midnight', 'nightcall', 'electric']);
+    services.ytmusic!.seed('yt1', []);
+    link('spotify', 'sp1');
+    link('ytmusic', 'yt1');
+    const out = await run();
+    expect(services.ytmusic!.searches).toBe(1);
+    expect(out.stats.push.ytmusic?.pending).toBe(2);
   });
 });

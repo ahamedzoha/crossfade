@@ -13,6 +13,7 @@ const DEFAULTS: Stored = {
   autoAcceptScore: 0.85,
   reviewScore: 0.6,
   dedupeMode: 'strict',
+  searchBudget: 150,
 };
 
 const KEY = 'instance';

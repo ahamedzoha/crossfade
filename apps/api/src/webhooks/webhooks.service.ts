@@ -1,6 +1,6 @@
 import { createHmac } from 'node:crypto';
 import { Inject, Injectable, NotFoundException, type OnModuleInit } from '@nestjs/common';
-import type { CreateWebhookInput, Webhook, WebhookCreated, WebhookEvent } from '@crossfade/shared';
+import { RESERVED_WEBHOOK_HEADERS, type CreateWebhookInput, type UpdateWebhookInput, type Webhook, type WebhookCreated, type WebhookEvent } from '@crossfade/shared';
 import { and, eq } from 'drizzle-orm';
 import { CryptoService } from '../common/crypto.service.js';
 import { errorMessage } from '../common/errors.js';
@@ -34,7 +34,7 @@ export class WebhooksService implements OnModuleInit {
   }
 
   list(userId: string): Webhook[] {
-    return this.db.select().from(webhooks).where(eq(webhooks.userId, userId)).all().map(toDto);
+    return this.db.select().from(webhooks).where(eq(webhooks.userId, userId)).all().map((r) => this.toDto(r));
   }
 
   create(userId: string, input: CreateWebhookInput): WebhookCreated {
@@ -44,6 +44,7 @@ export class WebhooksService implements OnModuleInit {
       userId,
       url: input.url,
       secretEnc: this.crypto.encrypt(secret),
+      headersEnc: this.sealHeaders(input.headers),
       events: input.events,
       active: true,
       createdAt: Date.now(),
@@ -52,13 +53,18 @@ export class WebhooksService implements OnModuleInit {
       lastDeliveryAt: null,
     };
     this.db.insert(webhooks).values(row).run();
-    return { ...toDto(row), secret };
+    return { ...this.toDto(row), secret };
   }
 
-  update(userId: string, id: string, input: { url?: string; events?: string[]; active?: boolean }): Webhook {
+  update(userId: string, id: string, input: UpdateWebhookInput): Webhook {
     this.get(userId, id);
-    this.db.update(webhooks).set(input).where(eq(webhooks.id, id)).run();
-    return toDto(this.get(userId, id));
+    const { headers, ...rest } = input;
+    this.db
+      .update(webhooks)
+      .set({ ...rest, ...(headers !== undefined ? { headersEnc: this.sealHeaders(headers) } : {}) })
+      .where(eq(webhooks.id, id))
+      .run();
+    return this.toDto(this.get(userId, id));
   }
 
   remove(userId: string, id: string) {
@@ -99,6 +105,8 @@ export class WebhooksService implements OnModuleInit {
       const res = await fetch(hook.url, {
         method: 'POST',
         headers: {
+          // Extra headers first, so Crossfade's own always win (the schema also refuses those names).
+          ...this.openHeaders(hook.headersEnc),
           'content-type': 'application/json',
           'user-agent': 'Crossfade-Webhook/1',
           'x-crossfade-event': event,
@@ -121,6 +129,32 @@ export class WebhooksService implements OnModuleInit {
     if (error) throw new Error(`Webhook delivery failed: ${error}`);
   }
 
+  /** Encrypted JSON of the extra headers, or null when there are none. */
+  private sealHeaders(headers: Record<string, string> | undefined): string | null {
+    if (!headers || !Object.keys(headers).length) return null;
+    return this.crypto.encrypt(JSON.stringify(headers));
+  }
+
+  private openHeaders(enc: string | null): Record<string, string> {
+    if (!enc) return {};
+    const parsed = JSON.parse(this.crypto.decrypt(enc)) as Record<string, string>;
+    return Object.fromEntries(Object.entries(parsed).filter(([k]) => !RESERVED_WEBHOOK_HEADERS.includes(k.toLowerCase())));
+  }
+
+  private toDto(r: Row): Webhook {
+    return {
+      id: r.id,
+      url: r.url,
+      events: r.events as WebhookEvent[],
+      headerNames: Object.keys(this.openHeaders(r.headersEnc)),
+      active: r.active,
+      createdAt: r.createdAt,
+      lastStatus: r.lastStatus,
+      lastError: r.lastError,
+      lastDeliveryAt: r.lastDeliveryAt,
+    };
+  }
+
   private get(userId: string, id: string): Row {
     const row = this.db.select().from(webhooks).where(and(eq(webhooks.id, id), eq(webhooks.userId, userId))).get();
     if (!row) throw new NotFoundException('Webhook not found');
@@ -128,15 +162,3 @@ export class WebhooksService implements OnModuleInit {
   }
 }
 
-function toDto(r: Row): Webhook {
-  return {
-    id: r.id,
-    url: r.url,
-    events: r.events as WebhookEvent[],
-    active: r.active,
-    createdAt: r.createdAt,
-    lastStatus: r.lastStatus,
-    lastError: r.lastError,
-    lastDeliveryAt: r.lastDeliveryAt,
-  };
-}

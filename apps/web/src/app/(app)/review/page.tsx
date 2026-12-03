@@ -15,10 +15,11 @@ import { serviceName } from '@/lib/services';
 export default function ReviewPage() {
   const q = useQuery({ queryKey: ['review'], queryFn: () => api<ReviewItem[]>('/v1/review') });
   const items = q.data ?? [];
-  const matches = items.filter((i) => i.reason !== 'manual_remove');
+  const matches = items.filter((i) => i.reason !== 'manual_remove' && i.reason !== 'held');
   const manual = items.filter((i) => i.reason === 'manual_remove');
-  const [tab, setTab] = useState<'match' | 'manual'>('match');
-  const current = tab === 'match' && !matches.length && manual.length ? 'manual' : tab;
+  const held = items.filter((i) => i.reason === 'held');
+  const [tab, setTab] = useState<'match' | 'manual' | 'held'>('match');
+  const current = tab === 'match' && !matches.length ? (held.length ? 'held' : manual.length ? 'manual' : tab) : tab;
 
   return (
     <>
@@ -38,11 +39,22 @@ export default function ReviewPage() {
           <TabButton active={current === 'match'} onClick={() => setTab('match')} count={matches.length}>
             Matches
           </TabButton>
+          <TabButton active={current === 'held'} onClick={() => setTab('held')} count={held.length}>
+            Held back
+          </TabButton>
           <TabButton active={current === 'manual'} onClick={() => setTab('manual')} count={manual.length}>
             Remove by hand
           </TabButton>
         </div>
-        {q.isLoading ? <div className="sheet h-[420px] max-w-[980px]" /> : current === 'match' ? <MatchQueue items={matches} /> : <ManualList items={manual} />}
+        {q.isLoading ? (
+          <div className="sheet h-[420px] max-w-[980px]" />
+        ) : current === 'match' ? (
+          <MatchQueue items={matches} />
+        ) : current === 'held' ? (
+          <HeldList items={held} />
+        ) : (
+          <ManualList items={manual} />
+        )}
       </div>
     </>
   );
@@ -356,6 +368,87 @@ function ManualList({ items }: { items: ReviewItem[] }) {
             }
           />
         ))}
+      </div>
+    </section>
+  );
+}
+
+// ----------------------------------------------------------------------------- liked items that may not be songs
+
+function HeldList({ items }: { items: ReviewItem[] }) {
+  const qc = useQueryClient();
+  const toast = useToast();
+  const [settled, setSettled] = useState<Map<string, 'added' | 'kept out'>>(new Map());
+  const decide = useMutation({
+    mutationFn: ({ id, action }: { id: string; action: 'done' | 'ignore' }) => api(`/v1/review/${id}`, { method: 'POST', body: { action } }),
+    onMutate: ({ id, action }) => setSettled((m) => new Map(m).set(id, action === 'done' ? 'added' : 'kept out')),
+    onSuccess: (_, { action }) => {
+      toast(action === 'done' ? 'Added to the list.' : 'Kept out. It won’t come back.');
+      setTimeout(() => qc.invalidateQueries({ queryKey: ['review'] }), 1200);
+    },
+    onError: (err, { id }) => {
+      toast(errorText(err), 'error');
+      setSettled((m) => {
+        const n = new Map(m);
+        n.delete(id);
+        return n;
+      });
+    },
+  });
+  if (!items.length) {
+    return (
+      <section className="sheet max-w-[980px] px-6 py-8">
+        <TapeCorners />
+        <h2 className="display text-[30px]">Nothing held back</h2>
+        <p className="mt-2 text-n4">Liked uploads, non-music tracks and anything over 12 minutes wait here instead of joining a list.</p>
+      </section>
+    );
+  }
+  return (
+    <section className="sheet max-w-[980px] px-4 pt-6 pb-3 sm:px-[22px]">
+      <TapeCorners />
+      <h2 className="display text-[30px] [font-stretch:116%]">Held back</h2>
+      <p className="mt-2 mb-5 max-w-[64ch] text-[13.5px] text-n4">
+        These were liked but don&rsquo;t look like songs: uploads, covers, non-music tracks or very long videos. Add the ones you want in the list; keep the rest out.
+      </p>
+      <div className="has-actions editing border-t-2 border-ink">
+        {items.map((i, n) => {
+          const state = settled.get(i.id);
+          const link = i.track.links.find((l) => l.provider === i.provider && l.url);
+          return (
+            <SetlistRow
+              key={i.id}
+              id={i.id}
+              art={i.track.artworkUrl}
+              num={n + 1}
+              title={i.track.title}
+              sub={`${i.track.artists.join(', ')} · ${duration(i.track.durationMs)} · liked on ${serviceName(i.provider)}`}
+              durationMs={i.track.durationMs}
+              mark={state === 'kept out' ? 'strike' : null}
+              drawStrike
+              pinActions
+              tabs={<Tape provider={i.provider} />}
+              note={state ?? (link ? undefined : 'held')}
+              actions={
+                state ? null : (
+                  <span className="flex items-center gap-1.5">
+                    {link ? (
+                      <a href={link.url!} target="_blank" rel="noreferrer" aria-label={`Open ${i.track.title}`} className="btn btn-quiet btn-xs">
+                        <ExternalLink size={13} aria-hidden="true" />
+                      </a>
+                    ) : null}
+                    <button className="btn btn-ink btn-xs" onClick={() => decide.mutate({ id: i.id, action: 'done' })}>
+                      Add to list
+                    </button>
+                    <button className="btn btn-outline btn-xs" onClick={() => decide.mutate({ id: i.id, action: 'ignore' })}>
+                      Keep out
+                    </button>
+                  </span>
+                )
+              }
+            />
+          );
+        })}
       </div>
     </section>
   );

@@ -11,7 +11,15 @@ export interface RemoteTrack {
   url: string | null;
   /** Cover art, roughly 120–300px square. */
   imageUrl?: string | null;
+  /**
+   * What the service says this item is, when it says. YouTube Music mixes songs with videos:
+   * `song` (an audio track), `official_video` (a label's music video), `user_video` (an upload),
+   * `non_music` (audiobooks, sounds). Undefined means a plain track.
+   */
+  kind?: TrackKind;
 }
+
+export type TrackKind = 'song' | 'official_video' | 'user_video' | 'non_music';
 
 export interface RemotePlaylistInfo {
   id: string;

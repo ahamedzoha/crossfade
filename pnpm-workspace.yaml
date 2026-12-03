@@ -15,3 +15,5 @@ onlyBuiltDependencies:
   - sharp
   - unrs-resolver
   - "@swc/core"
+overrides:
+  multer: ">=2.5.0 <3"

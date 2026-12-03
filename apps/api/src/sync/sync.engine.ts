@@ -26,6 +26,7 @@ import { MatchService } from '../matching/match.service.js';
 import { LIKED_ID, type ProviderClient, type RemoteTrack } from '../providers/provider.types.js';
 import { ProvidersService } from '../providers/providers.service.js';
 import { SettingsService } from '../settings/settings.service.js';
+import { holdReason } from './liked-filter.js';
 
 type LinkRow = typeof playlistLinks.$inferSelect;
 type ConnectionRow = typeof connections.$inferSelect;
@@ -40,6 +41,8 @@ interface LinkState {
   liked: boolean;
   current: string[];
   pidToTrack: Map<string, string>;
+  /** Liked items that look like something other than a song, with why (see liked-filter). */
+  holds: Map<string, string>;
   failed: string | null;
   wrote: boolean;
 }
@@ -106,8 +109,6 @@ export class RunLog {
 
 const name = (p: ProviderId) => PROVIDER_META[p].name;
 
-/** New searches per service per run. Big first merges finish over a few runs instead of tripping rate limits. */
-const SEARCH_BUDGET = 150;
 const SEARCH_PAUSE_MS = 250;
 
 /**
@@ -178,6 +179,7 @@ export class SyncEngine {
         liked: link.providerPlaylistId === LIKED_ID || playlist.kind === 'liked',
         current: [],
         pidToTrack: new Map(),
+        holds: new Map(),
         failed: null,
         wrote: false,
       };
@@ -192,6 +194,10 @@ export class SyncEngine {
         for (const t of remote) {
           state.current.push(t.id);
           if (!state.pidToTrack.has(t.id)) state.pidToTrack.set(t.id, this.tracks.resolve(provider, t));
+          if (state.liked) {
+            const why = holdReason(t);
+            if (why) state.holds.set(t.id, why);
+          }
         }
         this.providers.touch(conn.id);
         log.info(`Read ${remote.length} tracks from ${name(provider)} · ${link.name}`);
@@ -209,6 +215,15 @@ export class SyncEngine {
     const adds = new Map<string, { provider: ProviderId; initial: boolean }>();
     const removes = new Map<string, Set<ProviderId>>();
     let suspicious: string | null = null;
+    const activeNow = new Set(this.loadModel(playlist.id).filter((m) => !m.removedAt).map((m) => m.trackId));
+    // Newly liked non-songs wait in Review. Their ids still go into the snapshot, so they are judged once.
+    const held = new Map<string, { provider: ProviderId; why: string }>();
+    const holds = (s: LinkState, pid: string, t: string) => {
+      const why = s.holds.get(pid);
+      if (!why || activeNow.has(t)) return false;
+      if (!held.has(t)) held.set(t, { provider: s.provider, why });
+      return true;
+    };
 
     for (const s of healthy) {
       if (s.link.direction === 'push') continue;
@@ -217,6 +232,7 @@ export class SyncEngine {
       if (!snapshot) {
         for (const pid of s.current) {
           const t = s.pidToTrack.get(pid)!;
+          if (holds(s, pid, t)) continue;
           if (!adds.has(t)) adds.set(t, { provider: s.provider, initial: true });
         }
         continue;
@@ -229,6 +245,7 @@ export class SyncEngine {
       for (const pid of curSet) {
         if (snapSet.has(pid)) continue;
         const t = s.pidToTrack.get(pid)!;
+        if (holds(s, pid, t)) continue;
         adds.set(t, { provider: s.provider, initial: false });
       }
       const gone = [...snapSet].filter((pid) => !curSet.has(pid));
@@ -327,6 +344,18 @@ export class SyncEngine {
       });
     }
 
+    // A track another service added as a song isn't held back.
+    for (const [t, h] of held) {
+      if (adds.has(t)) {
+        held.delete(t);
+        continue;
+      }
+      stats.review++;
+      changes.push({ action: 'review', provider: h.provider, trackId: t, detail: `held back: ${h.why}`, position: null });
+      if (!opts.dryRun) newReviews += this.upsertReview(playlist, t, h.provider, 'held', []);
+    }
+    if (held.size) log.info(`Held ${held.size} liked ${held.size === 1 ? 'item' : 'items'} for review (not songs, or very long)`);
+
     // ---------------------------------------------------------------- 4. dedupe
     stats.deduped = this.dedupe(model, dedupeMode, changes);
 
@@ -356,7 +385,7 @@ export class SyncEngine {
         for (const m of desired) {
           if (present.has(m.trackId)) continue;
           // Out of budget (or rate-limited): only use matches we already know; the rest wait for the next run.
-          if ((throttled || searches >= SEARCH_BUDGET) && !this.tracks.providerLinks(m.trackId, s.provider).length) {
+          if ((throttled || searches >= instance.searchBudget) && !this.tracks.providerLinks(m.trackId, s.provider).length) {
             push.pending = (push.pending ?? 0) + 1;
             continue;
           }
@@ -676,7 +705,7 @@ export class SyncEngine {
     playlist: PlaylistRow,
     trackId: string,
     provider: ProviderId,
-    reason: 'no_match' | 'low_confidence' | 'manual_remove',
+    reason: 'no_match' | 'low_confidence' | 'manual_remove' | 'held',
     candidates: unknown[],
   ): number {
     const existing = this.db
@@ -733,6 +762,8 @@ export class SyncEngine {
     for (const r of pending) {
       const provider = r.provider as ProviderId;
       const has = held.get(provider);
+      // Held items are not in the list by design; only a person settles them.
+      if (r.reason === 'held') continue;
       if (r.reason === 'manual_remove') {
         if (active.has(r.trackId) || (has && !has.has(r.trackId))) resolved.push(r.id);
       } else if (!active.has(r.trackId)) {

@@ -239,7 +239,8 @@ export interface RunDetail extends RunSummary {
 // ---------------------------------------------------------------------------
 // Review
 
-export type ReviewReason = 'no_match' | 'low_confidence' | 'manual_remove';
+/** `held`: a liked item that doesn't look like a song (a user upload, a non-music track or a very long video), kept out of the list until someone approves it. */
+export type ReviewReason = 'no_match' | 'low_confidence' | 'manual_remove' | 'held';
 
 export interface MatchCandidate {
   providerTrackId: string;
@@ -297,6 +298,8 @@ export interface Webhook {
   id: string;
   url: string;
   events: WebhookEvent[];
+  /** Names of the extra request headers this webhook sends. Values are stored encrypted and never returned. */
+  headerNames: string[];
   active: boolean;
   createdAt: Millis;
   lastStatus: number | null;
@@ -318,6 +321,8 @@ export interface InstanceSettings {
   autoAcceptScore: number;
   reviewScore: number;
   dedupeMode: DedupeMode;
+  /** New searches per service per run (matching for push). Read-only links never search. */
+  searchBudget: number;
   appUrl: string;
   version: string;
 }

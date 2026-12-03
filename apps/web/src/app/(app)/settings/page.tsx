@@ -140,6 +140,7 @@ function Instance() {
           autoAcceptScore: s.autoAcceptScore,
           reviewScore: s.reviewScore,
           dedupeMode: s.dedupeMode,
+          searchBudget: s.searchBudget,
         },
       }),
     onSuccess: (s) => {
@@ -178,6 +179,12 @@ function Instance() {
         <span className="flex items-center gap-2">
           <input className="field !w-24" type="number" min={1} max={100} value={draft.guardPercent} onChange={(e) => setDraft({ ...draft, guardPercent: Number(e.target.value) })} />
           <span className="text-n6">%</span>
+        </span>
+      </Labeled>
+      <Labeled label="Search budget" hint="New searches per service in one run when filling a list there. A big first sync finishes over a few runs instead of tripping rate limits. Read-only links never search.">
+        <span className="flex items-center gap-2">
+          <input className="field !w-24" type="number" min={0} max={2000} value={draft.searchBudget} onChange={(e) => setDraft({ ...draft, searchBudget: Number(e.target.value) })} />
+          <span className="text-n6">per service, per run</span>
         </span>
       </Labeled>
       <Labeled label="Matching" hint={`Matches at or above ${pct(draft.autoAcceptScore)}% go straight through; ${pct(draft.reviewScore)}–${pct(draft.autoAcceptScore) - 1}% sync but land in Review; below ${pct(draft.reviewScore)}% wait for you.`}>

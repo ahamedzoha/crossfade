@@ -1,6 +1,16 @@
 # Progress
 
-Last updated 2026-10-24. Status: **early alpha**, running locally and live-tested against YouTube Music and Apple Music (web session).
+Last updated 2026-12-03. Status: **early alpha**. Runs on the owner's home server, LAN-only; the development copy is retired.
+
+## 2026-12-03
+
+- **Deployed** on the home server from the public GHCR image, pinned by commit. Sync was switched off on every playlist for the move.
+- **Liked items that aren't songs are held.** YouTube Music items now carry a kind (`song`, `official_video`, `user_video`, `non_music`). In a liked list, new uploads, non-music tracks and anything over 12 minutes go to Review → **Held back** (reason `held`) instead of the canonical list. Add to list or keep out; keeping out is remembered. `sync/liked-filter.ts`.
+- **Search budget is a setting** (`searchBudget`, default 150, Settings → Syncing). Read-only (`pull`) links never search; a test proves it.
+- **Webhooks can send extra headers** (`headers` on create/update, e.g. `Authorization: Bearer …` for an ntfy topic). Values are stored encrypted and never returned (`headerNames` only); Crossfade's own headers can't be overridden.
+- **`playlist_links.user_id`** (migration 0002, backfilled from the playlist), so every per-user table can be scoped directly.
+- **Apple without a subscription:** library reads now fail with HTTP 400 code 40015 (CloudLibrary privilege). Unlinking a link keeps the canonical entries it brought in, so a frozen Apple list stays.
+- Tests: 40 (was 22).
 
 ## What exists
 

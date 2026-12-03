@@ -6,10 +6,11 @@ import {
   type ResolveReviewInput,
   type ReviewItem,
 } from '@crossfade/shared';
-import { and, asc, eq } from 'drizzle-orm';
+import { and, asc, eq, max } from 'drizzle-orm';
 import { errorMessage } from '../common/errors.js';
+import { newId } from '../common/ids.js';
 import { DB, type Db } from '../db/db.js';
-import { connections, playlistLinks, playlists, reviewItems } from '../db/schema.js';
+import { connections, playlistEntries, playlistLinks, playlists, reviewItems } from '../db/schema.js';
 import { TracksService } from '../library/tracks.service.js';
 import { MatchService, toCandidate } from '../matching/match.service.js';
 import { scoreMatch } from '../matching/score.js';
@@ -96,6 +97,13 @@ export class ReviewService {
       this.close(id, 'ignored');
       return;
     }
+    if (row.reason === 'held') {
+      if (input.action !== 'done') throw new BadRequestException('A held item is either added to the list or kept out');
+      this.addToList(row);
+      this.close(id, 'resolved');
+      this.sync.request(userId, row.playlistId, 'manual');
+      return;
+    }
     if (input.action === 'done') {
       this.close(id, 'resolved');
       this.sync.request(userId, row.playlistId, 'manual');
@@ -142,6 +150,31 @@ export class ReviewService {
     }
     this.sync.request(userId, row.playlistId, 'manual');
     return toCandidate(remote, score);
+  }
+
+  /** Puts a held track into its canonical list (back where it was if it had been struck, else at the end). */
+  private addToList(row: ReviewRow) {
+    this.db.transaction((tx) => {
+      const existing = tx
+        .select()
+        .from(playlistEntries)
+        .where(and(eq(playlistEntries.playlistId, row.playlistId), eq(playlistEntries.trackId, row.trackId)))
+        .get();
+      if (existing && !existing.removedAt) return;
+      const position =
+        (tx.select({ m: max(playlistEntries.position) }).from(playlistEntries).where(eq(playlistEntries.playlistId, row.playlistId)).get()?.m ?? 0) + 1;
+      if (existing) {
+        tx.update(playlistEntries)
+          .set({ removedAt: null, removedReason: null, duplicateOfEntryId: null, position })
+          .where(eq(playlistEntries.id, existing.id))
+          .run();
+      } else {
+        tx.insert(playlistEntries)
+          .values({ id: newId('en'), playlistId: row.playlistId, trackId: row.trackId, position, addedAt: Date.now(), addedFrom: row.provider })
+          .run();
+      }
+      tx.update(playlists).set({ updatedAt: Date.now() }).where(eq(playlists.id, row.playlistId)).run();
+    });
   }
 
   private close(id: string, status: 'resolved' | 'ignored') {

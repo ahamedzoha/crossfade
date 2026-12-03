@@ -335,6 +335,7 @@ export class PlaylistsService {
         id: newId('ln'),
         playlistId,
         connectionId: conn.id,
+        userId: playlist.userId,
         provider,
         providerPlaylistId: remoteId,
         name,

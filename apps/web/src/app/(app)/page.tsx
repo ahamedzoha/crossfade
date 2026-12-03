@@ -356,7 +356,9 @@ function ReviewBlock({ count }: { count: number }) {
           <br />
           {item.reason === 'manual_remove'
             ? 'remove by hand'
-            : item.candidates.length
+            : item.reason === 'held'
+              ? 'held back: may not be a song'
+              : item.candidates.length
               ? `${plural(item.candidates.length, 'candidate')}, best ${Math.round((item.candidates[0]?.score ?? 0) * 100)}%`
               : 'no match found yet'}
         </p>

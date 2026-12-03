@@ -11,6 +11,7 @@ import type {
   RemotePlaylistInfo,
   RemoteTrack,
   SearchQuery,
+  TrackKind,
 } from '../provider.types.js';
 
 export interface YtMusicCredentials {
@@ -247,8 +248,30 @@ function toRemote(item: Node): RemoteTrack[] {
       isrc: null,
       url: `https://music.youtube.com/watch?v=${id}`,
       imageUrl: thumbnail(item),
+      kind: kindOf(item),
     },
   ];
+}
+
+/** YouTube's own label for the item: an audio track, an official video, an upload or non-music audio. */
+export function kindOf(item: Node): TrackKind | undefined {
+  if (item.item_type === 'non_music_track') return 'non_music';
+  let type: string | undefined;
+  try {
+    type = item.flex_columns?.[0]?.title?.runs?.[0]?.endpoint?.payload?.watchEndpointMusicSupportedConfigs?.watchEndpointMusicConfig?.musicVideoType;
+  } catch {
+    type = undefined;
+  }
+  switch (type) {
+    case 'MUSIC_VIDEO_TYPE_ATV':
+      return 'song';
+    case 'MUSIC_VIDEO_TYPE_OMV':
+      return 'official_video';
+    case 'MUSIC_VIDEO_TYPE_UGC':
+      return 'user_video';
+    default:
+      return item.item_type === 'song' ? 'song' : item.item_type === 'video' ? 'official_video' : undefined;
+  }
 }
 
 /** Smallest thumbnail at least 120px wide; Google image URLs are re-sized to a 240px square. */

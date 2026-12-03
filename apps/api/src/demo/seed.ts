@@ -132,7 +132,7 @@ async function main() {
       [am, 'apple', name],
     ] as const) {
       db.insert(playlistLinks)
-        .values({ id: newId('ln'), playlistId: id, connectionId, provider, providerPlaylistId: kind === 'liked' ? '__liked__' : `${provider}-${id}`, name: kind === 'liked' ? { spotify: 'Liked Songs', ytmusic: 'Liked Music', apple: 'Library' }[provider] : remote, direction: 'both', snapshot: pids(provider, ids), trackCount: ids.length, lastSyncedAt: lastRunAt, createdAt: now - 30 * DAY })
+        .values({ id: newId('ln'), playlistId: id, connectionId, userId, provider, providerPlaylistId: kind === 'liked' ? '__liked__' : `${provider}-${id}`, name: kind === 'liked' ? { spotify: 'Liked Songs', ytmusic: 'Liked Music', apple: 'Library' }[provider] : remote, direction: 'both', snapshot: pids(provider, ids), trackCount: ids.length, lastSyncedAt: lastRunAt, createdAt: now - 30 * DAY })
         .run();
     }
     return { id, ids };

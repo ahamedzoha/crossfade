@@ -126,17 +126,34 @@ export const createApiKeySchema = z.object({
 });
 export type CreateApiKeyInput = z.infer<typeof createApiKeySchema>;
 
+/**
+ * Extra request headers for a webhook, e.g. `Authorization: Bearer …` for an ntfy topic.
+ * Values are secrets: stored encrypted, never returned. Crossfade's own headers can't be overridden.
+ */
+export const RESERVED_WEBHOOK_HEADERS = ['content-type', 'content-length', 'host', 'user-agent', 'x-crossfade-event', 'x-crossfade-delivery', 'x-crossfade-signature'];
+export const webhookHeadersSchema = z
+  .record(
+    z.string().regex(/^[A-Za-z0-9-]{1,64}$/, 'Header names use letters, digits and dashes'),
+    z.string().max(1024).regex(/^[^\r\n\0]*$/, 'Header values must be one line'),
+  )
+  .refine((h) => Object.keys(h).length <= 8, 'At most 8 headers')
+  .refine((h) => Object.keys(h).every((k) => !RESERVED_WEBHOOK_HEADERS.includes(k.toLowerCase())), 'That header is set by Crossfade');
+
 export const createWebhookSchema = z.object({
   url: z.url({ protocol: /^https?$/ }),
   events: z.array(z.enum(WEBHOOK_EVENTS)).min(1),
+  headers: webhookHeadersSchema.optional(),
 });
 export type CreateWebhookInput = z.infer<typeof createWebhookSchema>;
 
 export const updateWebhookSchema = z.object({
   url: z.url({ protocol: /^https?$/ }).optional(),
   events: z.array(z.enum(WEBHOOK_EVENTS)).min(1).optional(),
+  /** Replaces all extra headers; `{}` removes them. */
+  headers: webhookHeadersSchema.optional(),
   active: z.boolean().optional(),
 });
+export type UpdateWebhookInput = z.infer<typeof updateWebhookSchema>;
 
 export const instanceSettingsSchema = z.object({
   defaultScheduleMinutes: z.number().int().min(5).max(10_080).optional(),
@@ -144,6 +161,7 @@ export const instanceSettingsSchema = z.object({
   autoAcceptScore: z.number().min(0.5).max(1).optional(),
   reviewScore: z.number().min(0.3).max(1).optional(),
   dedupeMode: z.enum(['strict', 'loose']).optional(),
+  searchBudget: z.number().int().min(0).max(2000).optional(),
 });
 export type InstanceSettingsInput = z.infer<typeof instanceSettingsSchema>;
 

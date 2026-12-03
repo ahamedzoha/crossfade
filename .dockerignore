@@ -9,3 +9,7 @@ apps/api/data
 coverage
 *.md
 !README.md
+.env
+.env.*
+**/.secret-key
+data.migrated-*

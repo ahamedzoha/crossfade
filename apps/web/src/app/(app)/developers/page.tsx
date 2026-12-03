@@ -183,6 +183,7 @@ function Hooks() {
               </div>
               <p className="text-[12.5px] text-n6">
                 {h.events.join(', ')}
+                {h.headerNames?.length ? ` · sends ${h.headerNames.join(', ')}` : ''}
                 <br />
                 {h.lastDeliveryAt ? `Last delivery ${relative(h.lastDeliveryAt)} · ${h.lastError ?? `HTTP ${h.lastStatus}`}` : 'No deliveries yet'}
               </p>

@@ -190,6 +190,8 @@ export const playlistLinks = sqliteTable(
     connectionId: text('connection_id')
       .notNull()
       .references(() => connections.id, { onDelete: 'cascade' }),
+    /** Owner, same as the playlist's. Kept on the row so every per-user table can be scoped directly. */
+    userId: text('user_id').references(() => users.id, { onDelete: 'cascade' }),
     provider: text('provider').notNull(),
     providerPlaylistId: text('provider_playlist_id').notNull(),
     name: text('name').notNull(),
@@ -204,6 +206,7 @@ export const playlistLinks = sqliteTable(
   },
   (t) => [
     index('links_playlist_idx').on(t.playlistId),
+    index('links_user_idx').on(t.userId),
     uniqueIndex('links_connection_remote_idx').on(t.connectionId, t.providerPlaylistId),
   ],
 );
@@ -222,7 +225,7 @@ export const reviewItems = sqliteTable(
       .notNull()
       .references(() => tracks.id),
     provider: text('provider').notNull(),
-    reason: text('reason', { enum: ['no_match', 'low_confidence', 'manual_remove'] }).notNull(),
+    reason: text('reason', { enum: ['no_match', 'low_confidence', 'manual_remove', 'held'] }).notNull(),
     status: text('status', { enum: ['pending', 'resolved', 'ignored'] }).notNull().default('pending'),
     candidates: text('candidates', { mode: 'json' }).$type<unknown[]>().notNull(),
     createdAt: integer('created_at').notNull(),
@@ -313,6 +316,8 @@ export const webhooks = sqliteTable(
       .references(() => users.id, { onDelete: 'cascade' }),
     url: text('url').notNull(),
     secretEnc: text('secret_enc').notNull(),
+    /** Extra request headers as encrypted JSON ({name: value}); null when none. */
+    headersEnc: text('headers_enc'),
     events: text('events', { mode: 'json' }).$type<string[]>().notNull(),
     active: integer('active', { mode: 'boolean' }).notNull().default(true),
     createdAt: integer('created_at').notNull(),
