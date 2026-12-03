@@ -192,7 +192,15 @@ const text = (max: number) =>
 const optionalText = (max: number) => text(max).nullish();
 const httpsUrl = (hostname: RegExp) => z.url({ protocol: /^https$/, hostname }).max(500).nullish();
 
-export const shazamInboxSchema = z
+/** Shortcuts sends an empty string for a missing value: treat it as absent. */
+const blankToUndefined = (v: unknown) => (typeof v === 'string' && v.trim() === '' ? undefined : v);
+
+export const shazamInboxSchema = z.preprocess(
+  (v) =>
+    v && typeof v === 'object' && !Array.isArray(v)
+      ? Object.fromEntries(Object.entries(v as Record<string, unknown>).map(([k, x]) => [k, blankToUndefined(x)]))
+      : v,
+  z
   .object({
     title: text(200),
     artist: text(200),
@@ -213,5 +221,11 @@ export const shazamInboxSchema = z
   })
   .strict()
   .refine((v) => Date.parse(v.heardAt) <= Date.now() + 5 * 60_000, { message: 'heardAt is in the future', path: ['heardAt'] })
-  .refine((v) => Date.parse(v.heardAt) >= Date.UTC(2008, 0, 1), { message: 'heardAt is too old', path: ['heardAt'] });
+  .refine((v) => Date.parse(v.heardAt) >= Date.UTC(2008, 0, 1), { message: 'heardAt is too old', path: ['heardAt'] })
+  // The Shortcut knows the Shazam link, the Mac history the bare key: derive one from the other so both feeds dedupe.
+  .transform((v) => {
+    const fromUrl = v.shazamUrl?.match(/\/track\/(\d{1,20})(?:[/?#]|$)/)?.[1];
+    return { ...v, shazamKey: v.shazamKey ?? fromUrl ?? null };
+  }),
+);
 export type ShazamInboxInput = z.infer<typeof shazamInboxSchema>;

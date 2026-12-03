@@ -72,6 +72,15 @@ describe('shazamInboxSchema', () => {
     expect(ok(shazam({ heardAt: new Date(Date.now() + 3_600_000).toISOString() }))).toBe(false);
   });
 
+  it('treats empty strings from Shortcuts as missing and takes the Shazam key from the link', () => {
+    const v = shazamInboxSchema.parse(shazam({ shazamKey: '', appleMusicUrl: '', album: ' ', shazamUrl: 'https://www.shazam.com/track/650792825/violet' }));
+    expect(v.appleMusicUrl).toBeUndefined();
+    expect(v.album).toBeUndefined();
+    expect(v.shazamKey).toBe('650792825');
+    expect(shazamInboxSchema.parse(shazam({ shazamKey: '1', shazamUrl: 'https://www.shazam.com/track/2' })).shazamKey).toBe('1');
+    expect(shazamInboxSchema.safeParse(shazam({ title: '' })).success).toBe(false);
+  });
+
   it('keeps an inbox key on its own', () => {
     expect(createApiKeySchema.safeParse({ name: 'phone', scopes: ['inbox'] }).success).toBe(true);
     expect(createApiKeySchema.safeParse({ name: 'phone', scopes: ['inbox', 'read'] }).success).toBe(false);
